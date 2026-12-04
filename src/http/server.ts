@@ -3,7 +3,7 @@ import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import { integer, requireRule, RuleError } from "../domain/shared.js";
 import type { Ledger } from "../persistence/database.js";
 import { handlers } from "../service/actions.js";
-import { cashStatement, offeredVisits, orderDetail, orderJournal, publicPrices, warehouseView } from "../service/queries.js";
+import { cashStatement, batchImpact, offeredVisits, orderDetail, orderJournal, publicPrices, warehouseView } from "../service/queries.js";
 import { roster } from "../dispatch/roster.js";
 import { finalDossier } from "../operations/dossier.js";
 import { deskQueue } from "../operations/worklist.js";
@@ -100,6 +100,10 @@ async function route(req: IncomingMessage, res: ServerResponse, db: Ledger): Pro
   }
   if (resource === "stock" && id && suffix) {
     send(res, 200, warehouseView(db, id, suffix, actor));
+    return;
+  }
+  if (resource === "batches" && id && !suffix) {
+    send(res, 200, batchImpact(db, id, actor));
     return;
   }
   if (resource === "desk" && id === "queue" && !suffix) {

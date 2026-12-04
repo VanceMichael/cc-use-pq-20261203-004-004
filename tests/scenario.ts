@@ -66,7 +66,7 @@ export function scenario(file = ":memory:") {
   }
   function arrival() {
     accepted();
-    act("stock.adjust", desk, { area: "north", code: "part", amount: 2, reason: "库存盘点" });
+    act("stock.adjust", desk, { area: "north", code: "part", amount: 2, reason: "库存盘点", batch: "lot-1" });
     book();
     setTime(slot + 1);
     act("visit.begin", tech, { visit: "v1" });

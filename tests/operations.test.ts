@@ -14,7 +14,7 @@ test("区域排班看板裁切窗口，并随取消还回同一段容量", t => 
   const empty = roster(s.db, "north", query, desk);
   assert.equal(empty.rows[0]?.openMillis, 1.5 * hour);
   assert.equal(roster(s.db, "south", query, desk).rows.length, 0);
-  s.act("stock.adjust", desk, { area: "north", code: "part", amount: 1, reason: "实物清点" });
+  s.act("stock.adjust", desk, { area: "north", code: "part", amount: 1, reason: "实物清点", batch: "lot-1" });
   s.book();
   const busy = roster(s.db, "north", query, desk).rows[0]!;
   assert.equal(busy.openMillis, hour);

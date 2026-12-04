@@ -26,10 +26,17 @@ export function emptyState(): State {
     orders: {},
     quotes: {},
     calendar: { shifts: {}, visits: {} },
-    warehouse: { counts: {}, holds: {}, movements: [] },
+    warehouse: { counts: {}, batches: {}, holds: {}, swaps: {}, movements: [] },
     evidence: {},
     field: { actual: {}, completion: {} },
     invoices: {},
     claims: {},
   };
+}
+
+export function normalizeState(state: State): State {
+  const warehouse = state.warehouse;
+  warehouse.batches = warehouse.batches ?? {};
+  warehouse.swaps = warehouse.swaps ?? {};
+  return state;
 }

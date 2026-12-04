@@ -7,7 +7,7 @@ import { claimsForOrder, withheldTotal } from "../aftercare/claims.js";
 import { invoiceBalance } from "../settlement/invoice.js";
 import { currentCompletion } from "../field/work.js";
 import { quoteHistory } from "../offer/quotes.js";
-import { stockBalance } from "../dispatch/materials.js";
+import { blockedHoldBatches, stockBalance } from "../dispatch/materials.js";
 
 const stages = [
   "prepare-quote", "await-confirmation", "await-stock", "await-booking",
@@ -46,18 +46,19 @@ function mainStage(state: State, order: Order, at: number): DeskRow {
     return item("resolved", invoice.billed.at);
   }
   const visit = order.liveVisit ? state.calendar.visits[order.liveVisit] : undefined;
+  const blocked = visit ? blockedHoldBatches(state.warehouse, visit.id) : [];
   if (visit?.status === "onsite") {
     const completion = currentCompletion(state.field, visit.id);
     const objection = completion?.objections.at(-1);
     if (objection) {
-      return item("signoff-objected", objection.stamp.at, [objection.reason]);
+      return item("signoff-objected", objection.stamp.at, [objection.reason, ...blocked]);
     }
-    return completion ? item("await-signoff", completion.sent.at, [visit.id])
-      : item("onsite", visit.started?.at ?? visit.start, [visit.id]);
+    return completion ? item("await-signoff", completion.sent.at, [visit.id, ...blocked])
+      : item("onsite", visit.started?.at ?? visit.start, [visit.id, ...blocked]);
   }
   if (visit?.status === "scheduled") {
-    return at >= visit.end ? item("visit-late", visit.end, [visit.id])
-      : item("await-visit", visit.scheduled.at, [visit.id]);
+    return at >= visit.end ? item("visit-late", visit.end, [visit.id, ...blocked])
+      : item("await-visit", visit.scheduled.at, [visit.id, ...blocked]);
   }
   const accepted = order.acceptedQuote ? state.quotes[order.acceptedQuote] : undefined;
   if (accepted?.accepted) {

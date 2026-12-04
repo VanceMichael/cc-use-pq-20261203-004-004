@@ -1,12 +1,12 @@
 import { found, identifier, interval, requireRule, role, total } from "../domain/shared.js";
-import type { Actor } from "../domain/shared.js";
+import type { Actor, Stamp } from "../domain/shared.js";
 import { orderAt } from "../intake/orders.js";
 import type { Order } from "../intake/orders.js";
 import { acceptedQuote, quoteHistory } from "../offer/quotes.js";
 import { currentPrices, categoryPrices } from "../offer/catalog.js";
 import { offerWindows } from "../dispatch/calendar.js";
 import type { Window } from "../dispatch/calendar.js";
-import { stockBalance } from "../dispatch/materials.js";
+import { batchRemaining, batchUsage, stockBalance } from "../dispatch/materials.js";
 import { evidenceForVisit } from "../field/evidence.js";
 import { invoiceBalance } from "../settlement/invoice.js";
 import { claimsForOrder, withheldTotal } from "../aftercare/claims.js";
@@ -88,12 +88,88 @@ export function warehouseView(ledger: Ledger, area: string, code: string, actor:
   return {
     revision, ...stockBalance(warehouse, area, code),
     movements: warehouse.movements.filter(item => item.area === area && item.code === code),
+    batches: Object.values(warehouse.batches)
+      .filter(batch => batch.area === area && batch.code === code)
+      .map(batch => {
+        const usage = batchUsage(warehouse, batch.id);
+        return {
+          id: batch.id, note: batch.note, received: batch.received, blocked: batch.blocked ?? null,
+          stocked: batch.stocked, consumed: usage.consumed, held: usage.held,
+          available: batch.stocked - usage.consumed - usage.held,
+        };
+      })
+      .sort((a, b) => a.received.at - b.received.at || a.id.localeCompare(b.id)),
     reservations: Object.values(warehouse.holds)
       .filter(hold => hold.area === area && hold.items.some(item => item.code === code))
       .map(hold => ({
         visit: hold.visitId, state: hold.state, opened: hold.opened, closed: hold.closed,
         items: hold.items.filter(item => item.code === code),
       })),
+  };
+}
+
+export function batchImpact(ledger: Ledger, id: string, actor: Actor) {
+  role(actor, "desk", "reviewer");
+  const { revision, value: state } = ledger.read();
+  const batch = found(state.warehouse.batches[identifier(id, "批次号")], "材料批次");
+  const usage = batchUsage(state.warehouse, batch.id);
+  const reserved: Array<{
+    visit: string; order: string; status: string; employee: string;
+    start: number; end: number; items: Array<{ code: string; quantity: number }>;
+    pendingSwap: string | null;
+  }> = [];
+  const installed: Array<{
+    visit: string; order: string; invoice: string | null;
+    items: Array<{ code: string; used: number }>;
+    signed: Stamp | null; finished: Stamp | null;
+  }> = [];
+  for (const hold of Object.values(state.warehouse.holds)) {
+    const items = hold.items.filter(item => item.batch === batch.id);
+    if (!items.length) {
+      continue;
+    }
+    const visit = state.calendar.visits[hold.visitId];
+    if (!visit) {
+      continue;
+    }
+    if (hold.state === "held") {
+      const swap = Object.values(state.warehouse.swaps)
+        .find(item => item.visitId === hold.visitId && item.state === "pending");
+      reserved.push({
+        visit: visit.id, order: visit.orderId, status: visit.status, employee: visit.employee,
+        start: visit.start, end: visit.end,
+        items: items.map(item => ({ code: item.code, quantity: item.quantity })),
+        pendingSwap: swap?.quoteId ?? null,
+      });
+    }
+    if (hold.state === "consumed") {
+      const used = items.filter(item => (item.used ?? 0) > 0);
+      if (!used.length) {
+        continue;
+      }
+      const confirmations = state.field.completion[visit.id] ?? [];
+      installed.push({
+        visit: visit.id, order: visit.orderId,
+        invoice: state.orders[visit.orderId]?.invoice ?? null,
+        items: used.map(item => ({ code: item.code, used: item.used ?? 0 })),
+        signed: confirmations.find(item => item.accepted)?.accepted ?? null,
+        finished: visit.finished ?? null,
+      });
+    }
+  }
+  reserved.sort((a, b) => a.start - b.start || a.visit.localeCompare(b.visit));
+  installed.sort((a, b) => (a.signed?.at ?? 0) - (b.signed?.at ?? 0) || a.visit.localeCompare(b.visit));
+  return {
+    revision,
+    batch: {
+      ...batch,
+      remaining: batchRemaining(state.warehouse, batch),
+      held: usage.held,
+      consumed: usage.consumed,
+      available: batch.stocked - usage.consumed - usage.held,
+    },
+    reserved,
+    installed,
   };
 }
 

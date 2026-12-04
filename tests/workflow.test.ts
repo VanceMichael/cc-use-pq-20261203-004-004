@@ -68,10 +68,10 @@ test("缺货预约原子回滚，取消后释放时段和实际材料", t => {
   assert.equal(rolled.value.orders.repair!.liveVisit, undefined);
   assert.deepEqual(rolled.value.calendar.visits, {});
   assert.equal(offeredVisits(s.db, "repair", { start: slot, end: slot + hour }, owner).materialReady, false);
-  s.act("stock.adjust", desk, { area: "north", code: "part", amount: 1, reason: "入库" });
+  s.act("stock.adjust", desk, { area: "north", code: "part", amount: 1, reason: "入库", batch: "lot-1" });
   s.book();
   assert.throws(() => s.act("stock.adjust", desk, {
-    area: "north", code: "part", amount: -1, reason: "盘亏",
+    area: "north", code: "part", amount: -1, reason: "盘亏", batch: "lot-1",
   }), { code: "STOCK_RESERVED" });
   assert.equal(stockBalance(s.db.read().value.warehouse, "north", "part").available, 0);
   s.act("visit.cancel", desk, { visit: "v1", reason: "用户改约" });
@@ -89,7 +89,7 @@ test("改约原时段释放，失败改约保持原占用且不重复预留", t 
   s.seed();
   s.accepted();
   s.accepted("second", "second-quote");
-  s.act("stock.adjust", desk, { area: "north", code: "part", amount: 2, reason: "入库" });
+  s.act("stock.adjust", desk, { area: "north", code: "part", amount: 2, reason: "入库", batch: "lot-1" });
   s.book();
   s.book("v2", "second", slot + hour, slot + 2 * hour);
   assert.throws(() => s.act("visit.move", desk, {
@@ -111,7 +111,7 @@ test("到场窗口是半开的，错过结束时间后工作台显示迟到", t 
   t.after(() => s.db.close());
   s.seed();
   s.accepted();
-  s.act("stock.adjust", desk, { area: "north", code: "part", amount: 1, reason: "入库" });
+  s.act("stock.adjust", desk, { area: "north", code: "part", amount: 1, reason: "入库", batch: "lot-1" });
   s.book();
   s.setTime(slot + hour);
   assert.throws(() => s.act("visit.begin", tech, { visit: "v1" }), { code: "VISIT_TIME" });

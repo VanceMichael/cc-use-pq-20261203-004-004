@@ -3,7 +3,7 @@ import type { State } from "../persistence/state.js";
 import type { Order } from "../intake/orders.js";
 import type { Visit } from "../dispatch/calendar.js";
 import { intersects } from "../domain/shared.js";
-import { stockBalance } from "../dispatch/materials.js";
+import { batchUsage, stockBalance } from "../dispatch/materials.js";
 import type { Invoice } from "../settlement/invoice.js";
 
 export interface Finding {
@@ -155,6 +155,51 @@ function checkInvoice(state: State, invoice: Invoice, seen: Set<string>, out: Fi
     "REFUND_CASH", id, "累计实退超过实际收款");
 }
 
+function checkBatches(state: State, out: Finding[]): void {
+  const remaining = new Map<string, number>();
+  for (const batch of Object.values(state.warehouse.batches)) {
+    const usage = batchUsage(state.warehouse, batch.id);
+    const left = batch.stocked - usage.consumed;
+    finding(out, left >= 0, "BATCH_STOCK", batch.id, "批次库存出现负余额");
+    finding(out, left - usage.held >= 0, "BATCH_OVERSOLD", batch.id, "批次预留超过批次余量");
+    const key = batch.area + ":" + batch.code;
+    remaining.set(key, (remaining.get(key) ?? 0) + left);
+  }
+  for (const [key, left] of remaining) {
+    finding(out, (state.warehouse.counts[key]?.onHand ?? 0) === left,
+      "BATCH_BALANCE", key, "批次余量合计与库存账不符");
+  }
+  for (const row of Object.values(state.warehouse.counts)) {
+    finding(out, remaining.has(row.area + ":" + row.code) || row.onHand === 0,
+      "BATCH_BALANCE", row.code, "库存账缺少对应批次记录");
+  }
+  for (const hold of Object.values(state.warehouse.holds)) {
+    for (const item of hold.items) {
+      const batch = state.warehouse.batches[item.batch];
+      finding(out, !!batch && batch.code === item.code && batch.area === hold.area,
+        "HOLD_BATCH", hold.visitId, "预留引用的批次缺失或与材料不符");
+    }
+  }
+  for (const swap of Object.values(state.warehouse.swaps)) {
+    const quote = state.quotes[swap.quoteId];
+    const visit = state.calendar.visits[swap.visitId];
+    finding(out, quote?.orderId === swap.orderId && visit?.orderId === swap.orderId,
+      "SWAP_SOURCE", swap.id, "换料记录引用的预约或报价缺失");
+    if (swap.state === "pending") {
+      finding(out, !!quote && !quote.accepted && !quote.declined && quote.supersededAt === undefined,
+        "SWAP_QUOTE", swap.id, "待确认换料的报价已失效");
+      finding(out, visit?.status === "scheduled" || visit?.status === "onsite",
+        "SWAP_VISIT", swap.id, "待确认换料的预约已结束");
+    }
+    if (swap.state === "confirmed") {
+      finding(out, !!quote?.accepted && visit?.quoteId === swap.quoteId,
+        "SWAP_TERMS", swap.id, "已确认换料未落实到预约与报价");
+      finding(out, !!swap.batch && state.warehouse.batches[swap.batch]?.code === swap.toCode,
+        "SWAP_BATCH", swap.id, "已确认换料缺少有效的替代批次");
+    }
+  }
+}
+
 export function reconcile(state: State): Finding[] {
   const findings: Finding[] = [];
   const orders = Object.values(state.orders);
@@ -168,6 +213,7 @@ export function reconcile(state: State): Finding[] {
   }
   checkOverlap(visits, findings);
   checkWarehouse(state, findings);
+  checkBatches(state, findings);
   for (const invoice of Object.values(state.invoices)) {
     checkInvoice(state, invoice, receiptIds, findings);
   }

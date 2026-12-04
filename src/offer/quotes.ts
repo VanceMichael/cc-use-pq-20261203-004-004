@@ -59,7 +59,7 @@ function buildLines(order: Order, catalog: Catalog, selections: Selection[], sta
   return { lines, sheetId: sheet.id };
 }
 
-export function issueQuote(
+function buildQuote(
   book: QuoteBook,
   catalog: Catalog,
   order: Order,
@@ -72,7 +72,6 @@ export function issueQuote(
   ensureOpen(order);
   const id = identifier(idInput, "报价号");
   requireRule(!book[id], "QUOTE_EXISTS", "报价号已存在");
-  requireRule(!order.liveVisit, "VISIT_EXISTS", "已预约工单不可改报价");
   integer(validUntil, "报价有效期", stamp.at + 1, stamp.at + 30 * 86_400_000);
   const prior = quoteHistory(book, order.id);
   const { lines, sheetId } = buildLines(order, catalog, selections, stamp);
@@ -96,6 +95,32 @@ export function issueQuote(
   }
   book[id] = quote;
   return quote;
+}
+
+export function issueQuote(
+  book: QuoteBook,
+  catalog: Catalog,
+  order: Order,
+  idInput: string,
+  validUntil: number,
+  selections: Selection[],
+  stamp: Stamp,
+): Quote {
+  requireRule(!order.liveVisit, "VISIT_EXISTS", "已预约工单不可改报价");
+  return buildQuote(book, catalog, order, idInput, validUntil, selections, stamp);
+}
+
+export function reissueQuote(
+  book: QuoteBook,
+  catalog: Catalog,
+  order: Order,
+  idInput: string,
+  validUntil: number,
+  selections: Selection[],
+  stamp: Stamp,
+): Quote {
+  requireRule(order.liveVisit, "VISIT_REQUIRED", "仅已预约工单可以换料改报", 400);
+  return buildQuote(book, catalog, order, idInput, validUntil, selections, stamp);
 }
 
 function available(quote: Quote, order: Order, stamp: Stamp): void {

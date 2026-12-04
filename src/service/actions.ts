@@ -10,7 +10,8 @@ import { acceptedQuote, confirmQuote, declineQuote, issueQuote } from "../offer/
 import type { Selection } from "../offer/quotes.js";
 import { beginVisit, cancelVisit, finishVisit, moveVisit, registerShift, scheduleVisit } from "../dispatch/calendar.js";
 import type { Shift, Window } from "../dispatch/calendar.js";
-import { consumeParts, holdParts, postMovement, releaseParts } from "../dispatch/materials.js";
+import { blockBatch, consumeParts, ensureBatchUsable, holdParts, postMovement, rebatchHold, releaseParts } from "../dispatch/materials.js";
+import { closeSwapForQuote, closeSwapForVisit, confirmSwap, proposeSwap } from "../dispatch/swap.js";
 import { recordEvidence } from "../field/evidence.js";
 import type { EvidenceInput } from "../field/evidence.js";
 import { acceptCompletion, confirmable, disputeCompletion, logWork, sendCompletion } from "../field/work.js";
@@ -35,7 +36,11 @@ export interface ActionInputs {
   "quote.confirm": OrderKey & Digest & { quote: string };
   "quote.decline": OrderKey & Why & { quote: string };
   "shift.register": Shift;
-  "stock.adjust": { area: string; code: string; amount: number; reason: string };
+  "stock.adjust": { area: string; code: string; batch: string; amount: number; reason: string };
+  "batch.block": { batch: string } & Why;
+  "swap.batch": VisitKey & { line: string; batch: string };
+  "swap.propose": VisitKey & { line: string; code: string; quote: string; validUntil: number };
+  "swap.confirm": VisitKey & { quote: string } & Digest;
   "visit.schedule": OrderKey & Window & { id: string; shift: string };
   "visit.move": VisitKey & Window & { shift: string };
   "visit.cancel": VisitKey & Why;
@@ -97,13 +102,32 @@ export const handlers: Handlers = {
   },
   "quote.decline"(s, x, stamp) {
     const order = orderAt(s.orders, x.order);
-    return result(order.id, declineQuote(found(s.quotes[identifier(x.quote)], "报价"), order, x.reason, stamp));
+    const quote = declineQuote(found(s.quotes[identifier(x.quote)], "报价"), order, x.reason, stamp);
+    closeSwapForQuote(s.warehouse, quote.id, stamp);
+    return result(order.id, quote);
   },
   "shift.register"(s, x, stamp) {
     return result(x.id, registerShift(s.calendar, x, stamp));
   },
   "stock.adjust"(s, x, stamp) {
-    return result(x.area, postMovement(s.warehouse, x.area, x.code, x.amount, x.reason, stamp));
+    return result(x.area, postMovement(s.warehouse, x.area, x.code, x.batch, x.amount, x.reason, stamp));
+  },
+  "batch.block"(s, x, stamp) {
+    const batch = blockBatch(s.warehouse, x.batch, x.reason, stamp);
+    return result(batch.id, batch);
+  },
+  "swap.batch"(s, x, stamp) {
+    const { order, visit, quote } = visitContext(s, x.visit);
+    return result(order.id, rebatchHold(s.warehouse, visit, quote, x.line, x.batch, stamp));
+  },
+  "swap.propose"(s, x, stamp) {
+    const { order, visit } = visitContext(s, x.visit);
+    return result(order.id,
+      proposeSwap(s.quotes, s.catalog, s.warehouse, order, visit, x.line, x.code, x.quote, x.validUntil, stamp));
+  },
+  "swap.confirm"(s, x, stamp) {
+    const { order, visit } = visitContext(s, x.visit);
+    return result(order.id, confirmSwap(s.warehouse, s.quotes, order, visit, x.quote, x.digest, stamp));
   },
   "visit.schedule"(s, x, stamp) {
     const order = orderAt(s.orders, x.order);
@@ -120,6 +144,7 @@ export const handlers: Handlers = {
     const { order, visit } = visitContext(s, x.visit);
     cancelVisit(order, visit, text(x.reason, "取消原因"), stamp);
     releaseParts(s.warehouse, visit, stamp);
+    closeSwapForVisit(s.warehouse, visit.id, stamp);
     return result(order.id, visit);
   },
   "visit.begin"(s, x, stamp) {
@@ -132,6 +157,10 @@ export const handlers: Handlers = {
   },
   "work.log"(s, x, stamp) {
     const { order, visit, quote } = visitContext(s, x.visit);
+    const line = quote.lines.find(item => item.id === x.lineId);
+    if (line?.price.kind === "part" && x.quantity > 0) {
+      ensureBatchUsable(s.warehouse, visit.id, line.price.code);
+    }
     return result(order.id, logWork(s.field, s.evidence, visit, quote, x, stamp));
   },
   "work.send"(s, x, stamp) {
@@ -155,6 +184,7 @@ export const handlers: Handlers = {
     finishVisit(visit, stamp);
     consumeParts(s.warehouse, visit, used, stamp);
     completeOrder(order, invoice.id, stamp);
+    closeSwapForVisit(s.warehouse, visit.id, stamp);
     return result(order.id, invoice);
   },
   "payment.record"(s, x, stamp) {

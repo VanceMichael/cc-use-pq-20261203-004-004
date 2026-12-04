@@ -81,6 +81,12 @@ export function linkVisit(order: Order, visit: string): void {
   order.liveVisit = visit;
 }
 
+export function replaceAcceptedQuote(order: Order, quote: string): void {
+  ensureOpen(order);
+  requireRule(order.liveVisit, "VISIT_REQUIRED", "仅预约中的工单可以确认换料");
+  order.acceptedQuote = quote;
+}
+
 export function restoreVisitAvailability(order: Order, visit: string): void {
   requireRule(order.liveVisit === visit, "VISIT_STALE", "预约与工单当前记录不一致");
   delete order.liveVisit;

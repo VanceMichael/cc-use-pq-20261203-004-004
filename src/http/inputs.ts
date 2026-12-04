@@ -17,6 +17,7 @@ const id = { id: S } as const;
 const window = { start: N, end: N } as const;
 const receipt = { invoice: S, id: S, cents: N } as const;
 const material = { area: S, code: S } as const;
+const batchRef = { batch: S } as const;
 const shapes = {
   "price.publish": {
     ...id, effectiveAt: N,
@@ -32,7 +33,11 @@ const shapes = {
   "quote.confirm": { ...order, ...digest, quote: S },
   "quote.decline": { ...order, ...why, quote: S },
   "shift.register": { ...id, ...window, employee: S, area: S, categories: [S] },
-  "stock.adjust": { ...material, ...why, amount: N },
+  "stock.adjust": { ...material, ...batchRef, ...why, amount: N },
+  "batch.block": { ...batchRef, ...why },
+  "swap.batch": { ...visit, line: S, ...batchRef },
+  "swap.propose": { ...visit, line: S, code: S, quote: S, validUntil: N },
+  "swap.confirm": { ...visit, quote: S, ...digest },
   "visit.schedule": { ...order, ...window, ...id, shift: S },
   "visit.move": { ...visit, ...window, shift: S },
   "visit.cancel": { ...visit, ...why },

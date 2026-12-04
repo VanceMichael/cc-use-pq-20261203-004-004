@@ -39,7 +39,7 @@ test("两条数据库连接竞争最后一件材料，失败连接不能保留�
   s.seed();
   s.accepted();
   s.accepted("second", "offer2");
-  s.act("stock.adjust", desk, { area: "north", code: "part", amount: 1, reason: "最后一个阀门" });
+  s.act("stock.adjust", desk, { area: "north", code: "part", amount: 1, reason: "最后一个阀门", batch: "lot-1" });
   const accepted = s.book();
   const second = { id: "v2", order: "second", shift: "s1", start: slot + hour, end: slot + 2 * hour };
   const action = { actor: desk, token: "peer", kind: "visit.schedule", input: second };
@@ -120,5 +120,7 @@ test("完整 HTTP 验收经过报价、扣料、结算、退差及现金报表",
   assert.deepEqual(result, {
     工单: "completed", 材料不足拦截: "STOCK_SHORT",
     报价与原账单金额分: 13700, 售后结算金额分: 12500, 结算净收分: 12500,
+    停用批次受影响预约: 1, 停用批次已安装工单: 1,
+    换料确认账单金额分: 14100, 实装批次追溯: "lot-c",
   });
 });

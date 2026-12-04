@@ -22,6 +22,15 @@ export function finalDossier(ledger: Ledger, id: string, actor: Actor) {
   const confirmations = state.field.completion[visit.id] ?? [];
   const confirmed = found(confirmations.find(item => item.digest === invoice.completionDigest), "完工确认单");
   requireRule(confirmed.accepted, "DOSSIER_INCOMPLETE", "缺少客户完工确认");
+  const hold = state.warehouse.holds[visit.id];
+  const materials = {
+    reserved: hold?.opened ?? null,
+    consumed: hold?.closed ?? null,
+    items: (hold?.items ?? []).map(item => ({
+      code: item.code, batch: item.batch, used: item.used ?? 0,
+      note: state.warehouse.batches[item.batch]?.note ?? "",
+    })),
+  };
   const termSections = {
     order: {
       id: order.id,
@@ -45,6 +54,7 @@ export function finalDossier(ledger: Ledger, id: string, actor: Actor) {
       finished: visit.finished,
       moves: visit.moves,
     },
+    materials,
     completion: {
       digest: confirmed.digest,
       accepted: confirmed.accepted,
@@ -63,6 +73,10 @@ export function finalDossier(ledger: Ledger, id: string, actor: Actor) {
     revision,
     serviceDigest: fingerprint(termSections),
     ...termSections,
+    materialBatches: materials.items.map(item => ({
+      batch: item.batch, code: item.code,
+      blocked: state.warehouse.batches[item.batch]?.blocked ?? null,
+    })),
     aftercare: claimsForOrder(state.claims, order.id),
     settlement: { payments: invoice.payments, refunds: invoice.refunds, credits: invoice.credits },
   };
